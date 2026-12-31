@@ -40,20 +40,27 @@ python3 -m lib.compose sheet index.html --at 12.5 --crop 80,1200,920,400 --width
 python3 -m lib.compose render index.html -o out/video.mp4                     # optional: full render + advisory, no upload
 ```
 
-Look at the sheet once. Watch for a read that never appears, text clipped or off the safe area, an empty frame, or an overlay hiding a face or the product label. `check` also reports `text_overflow`, `covers_face` and `nondeterministic`; fix every entry before shipping. A long `render` returns a `task_id` after ~50 s; poll it. Then ship with ONE call:
+Look at the sheet once. Watch for a read that never appears, text clipped or off the safe area, an empty frame, or an overlay hiding a face or the product label. `check` also reports `text_overflow`, `covers_face` and `nondeterministic`: always fix `nondeterministic`, and look at the others and fix the ones that are real. A long `render` returns a `task_id` after ~50 s; poll it. Then ship with ONE call:
 
 ```
-composer_ship(project_id, duration=<target seconds>)   # then composer_task_status(task_id, wait=50)
+composer_ship(project_id, page="index.html", duration=<target seconds>)   # then composer_task_status(task_id, wait=50)
 ```
 
-It renders (unchanged frames are reused), runs the gate, and only when it passes archives the source and uploads both. The result has `video_url`, `source_url` (absent on a watermarked take), `take` and `advisory`. The gate is deterministic, all from the render:
-- `duration`: within 0.5s of the target duration.
-- `speech`: every `says` window heard as written (Scribe).
-- `text_flicker`: text that blanks for 1–2 frames and comes back (hand-timed caption chunks with a 0.02s gap between them read as blinking). Captions go through `Stage.captions`, which holds each chunk until the next starts. Any other text that changes in steps must also hold until its replacement appears.
-- `covers_face`: a visible text element over a face in the footage under it (face detection on the clip frames). Titles, POV lines and captions sit in the band above the heads or below the chin, never across the face.
-- `nondeterministic`: a frame that differs by render order (see Time purity), and page errors.
-- composition rules: retimed audio, clip rate > 1.25, several shots under 1.5s, a silent video that declares audio.
+Another size of the same ad is its own page in the same project, with its own canvas (`index_1x1.html`), shipped with `page=`.
+
+It renders (unchanged frames are reused), runs the gate, and only when it passes archives the source and uploads both. The result has `video_url`, `source_url` (absent on a watermarked take), `take`, `notes` and `advisory`.
+
+**The gate stops broken output:**
+- a page error, or `nondeterministic`: a frame that differs by render order (see Time purity);
+- a shot that never shows, or a silent video that declares audio;
+- a length more than 0.5 s off the target, retimed audio, or a clip rate above 1.25.
+
+**`notes` lists what is yours to judge.** The take has already shipped; ship again only when one of these really needs fixing:
+- a `says` window heard differently from the script, or two spoken lines at once;
+- text that blanks for 1–2 frames and comes back (hand-timed caption chunks with a 0.02s gap read as blinking). Captions go through `Stage.captions`, which holds each chunk until the next starts;
+- text over a face. Titles, POV lines and captions belong in the band above the heads or below the chin;
+- several shots under 1.5s, or a visible join.
 
 It also computes advice that does not block: `pops_at` (single-frame jumps not on a cut or a text change; `strip` around each), `static_stretches`, `text_overflow`, `sync`. The ship result carries it as `advisory` (`{}` when there is none); read it after shipping, or run `lib.compose render` through `composer_exec` to see it earlier. The fade/pop advice (`pops_at`) can also fire on a deliberate overlay opacity fade; `strip` the flagged times and look at the frames before reacting.
 
-`SHIP GATE FAIL — nothing uploaded` (the ship task fails with the reasons, and the credit is refunded) means it's not deliverable yet: fix each printed reason and ship again. Ship over it only after telling the user which check fails and why, and getting their agreement: `composer_ship(project_id, duration=…, ship_failed_gate="<which check failed and why you ship anyway>")`. It uploads and records the reason on the take.
+`SHIP GATE FAIL — nothing uploaded` (the ship task fails with the reasons, and the credit is refunded) means it's not deliverable yet: fix each printed reason and ship again. If you can't fix it, ship over it only after telling the user which check fails and why, and getting their agreement: `composer_ship(project_id, duration=…, ship_failed_gate="<which check failed and why you ship anyway>")`. It uploads and records the reason on the take.

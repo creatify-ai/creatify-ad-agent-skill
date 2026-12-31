@@ -1,7 +1,7 @@
 {
   "name": "creatify",
   "displayName": "Creatify",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Creatify for Cursor. Starts with the Creatify Ad Agent: plan, generate, judge, and ship video ads (Boreal-H3 footage, keyframes, music, voice lines) from a product URL or brief, through Creatify's hosted MCP. More Creatify products may follow.",
   "author": {
     "name": "Creatify AI",
