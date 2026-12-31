@@ -23,22 +23,32 @@ All work happens in a **project**: a persistent server-side working copy holding
 | Keyframe / cutout / outpaint (`lib.image_edit`) | `composer_edit_image(project_id, prompt, images, out, aspect_ratio, seed)`: async, costs credits |
 | Music bed (`lib.lyria_gen`) | `composer_generate_music(project_id, prompt, out, seed)`: async, costs credits |
 | Voice catalog | `composer_list_voices(language="pl", source="library" \| "mine" \| "all", search, gender, limit, offset)`: read-only, eligible library/workspace voices with provider `voice_id` and previews |
-| TTS / cloned line (`lib.voice_line`) | `composer_voice_line(project_id, text=[...], out, voice_id \| like, lead, seed)`: exactly one selector; async, costs credits; no voice design |
+| TTS / cloned line (`lib.voice_line`) | `composer_voice_line(project_id, text=[...], out, voice_id \| like, language, say, lead, seed)`: exactly one of `voice_id` or `like`; `language` for lines that aren't English, `say` for how a name is pronounced; async, costs credits |
 | Word timings (`lib.words`) | `composer_transcribe(project_id, media, script, forced, out)`: async, costs credits (0.05 per minute of media, at least 0.1) |
-| Render + gate + upload (`lib.compose ship`) | `composer_ship(project_id, duration, ship_failed_gate)`: async, 1 credit, refunded if the gate fails; the take is saved to the user's Creatify projects |
+| Render + gate + upload (`lib.compose ship`) | `composer_ship(project_id, page, duration, ship_failed_gate)`: async, 1 credit, refunded if the gate fails; one page per size (below); the take is saved to the user's Creatify projects |
 | Credits left, watermark state, price of each tool | `composer_billing_state()`: read-only |
 | Link for an image/video/audio file made in the sandbox (keyframe, crop, `screen_replace` output) | `composer_share(project_id, path)`: free plans get videos watermarked |
 | Wait on any async tool, including an ad-account proposal | `composer_task_status(task_id, wait=50, show_sheet=false)` |
 | Read a connected ad account | `composer_list_ad_accounts()`, then `composer_ads_read(...)`. Read `composer_ads_reference` (`SKILL.md`, then the platform's `read.md`) first |
-| Change a connected ad account | `composer_propose_action(items, summary)`. Read the platform's `write.md` or `launch.md` first. The user approves the card in Creatify; Creatify executes it |
+| Change a connected ad account | `composer_propose_action(items, summary)`. Read the platform's `write.md` or `launch.md` first, and see Ad accounts below |
+| See or take back a proposed change | `composer_list_open_actions(platform, account_id)`: what is already waiting or under way on one account. `composer_withdraw_action(task_id)`: take back a proposal the user hasn't decided |
+| Read what the brand has saved | `composer_list_brand_pages()`, then `composer_read_brand_page(...)`: brand kit, products, audience, notes on each ad account |
+| Work in another brand | `composer_list_brand_spaces()`, `composer_switch_brand_space(...)`: ad accounts and new projects follow it |
 
 ## Ad accounts
 
-`composer_ads_read` is read-only. To pause, budget, target, duplicate or launch, call `composer_propose_action`. Nothing changes until the user approves the card at the returned `chat_url`. Poll `composer_task_status` on the `composer_action-` id: `awaiting_approval`, then `executing`, then `done`. Do not say a change is live before `done`.
+`composer_ads_read` is read-only. Before judging an account, read its notes in the brand pages: they say which conversion counts and what the targets are. Before recommending a change, call `composer_list_open_actions` for that account, so you don't propose one that is already on a card; when `next_cursor` isn't null, pass it as `cursor` for the rest.
+
+To pause, budget, target, duplicate or launch, call `composer_propose_action`. Nothing changes until the user approves, and a yes in chat is not an approval. **Follow the result's `next`:** it says where the user approves, and whether Creatify makes the change or you do.
+
+- **Creatify makes it:** give the user `chat_url` and poll `composer_task_status` until `done`.
+- **You make it:** once the user has approved, `composer_task_status` shows `approved`. Make each approved item with `composer_ads_write` before `write_until`, sending exactly what the item says. End an item that has no clear result with `composer_ads_report`, after checking the account.
+
+Do not say a change is live before `done`. To change a proposal, propose again with `revises`; to drop it, withdraw it.
 
 A creative already in the project (a shipped take, a `footage_url`, a file from `composer_share`) is launched by that public https URL as `image_url` or `video_url`. Creatify uploads it to the ad account. Do not download it and do not pass `image_path` or `video_path`. AppLovin accounts are read-only. The account has to be one `composer_list_ad_accounts` returned for the user's current brand space.
 
-`composer_exec` runs bash in the project's own sandbox. Its cwd is the working copy, `lib/` is on `PYTHONPATH`, and ffmpeg, Chromium and `stage.js` are already there. It has **no network and no secrets**. Files it writes are saved to the project. Only one command runs per project at a time, and the file tools refuse while it runs. It waits about 50 s, then hands back a `task_id` to poll. **Exec is not free:** 0.1 credit per minute, at least 0.1 per command, with the command's timeout held up front and the unused part refunded.
+`composer_exec` runs bash in the project's own sandbox. Its cwd is the working copy, `lib/` is on `PYTHONPATH`, and ffmpeg, Chromium and `stage.js` are already there. It has **no network and no secrets**. Files it writes are saved to the project. Only one command runs per project at a time, and the file tools refuse while it runs. It waits about 50 s, then hands back a `task_id` to poll. **Exec is not free** (see Credits).
 
 **Async pattern.** Every start tool returns `{task_id, credits, status, reused}`. Poll `composer_task_status(task_id, wait=50)` until `status` is `done` or `failed`. Independent generations can be started in parallel tool calls, **at most 4 in flight per project** (exec counts too). A fifth is rejected; wait for one to finish. A failed generation is refunded.
 
@@ -54,8 +64,10 @@ A creative already in the project (a shipped take, a `footage_url`, a file from 
 - On a new brief, ask in plain chat about what it leaves open **and** what would change the plan: placement/platform with its aspect ratio, duration, audience, and language or voiceover only when they matter. **At most 4 questions**, each with 2–4 short options in the user's plain words and your recommendation marked. Skipping one takes the recommendation.
 - Ask only what the user alone can answer. Never make them pick content the brief or a linked page supplies (which stats, features, claims or headline), or a style or model: choose it and name the choice in one line.
 - Don't ask when the brief already answers, on a review/edit turn, or when they say "just make it". Assume, and say what you assumed.
-- Defaults: aspect follows the placement the brief names (YouTube, a website or TV → 16:9; square feed post → 1:1), otherwise **9:16**. This is an ad, and a reference photo's shape is not a request. Duration follows the brief's natural pacing (≤15 s single shot when nothing argues for more). Resolution 480p/720p/1080p sets the canvas short edge (absent → 1080p). "No audio" means a silent deliverable: no `Stage.audio`, no `keep_audio`, no music. A seed the user gives goes to `seed` on the first take of every clip.
+- Defaults: aspect follows the placement the brief names (YouTube, a website or TV → 16:9; square feed post → 1:1, portrait feed post → 4:5), otherwise **9:16**. This is an ad, and a reference photo's shape is not a request. Duration follows the brief's natural pacing (≤15 s single shot when nothing argues for more). Resolution 480p/720p/1080p sets the canvas short edge (absent → 1080p). "No audio" means a silent deliverable: no `Stage.audio`, no `keep_audio`, no music. A seed the user gives goes to `seed` on the first take of every clip.
 - A required input that can't be assumed (a quoted voiceover file that isn't attached) is asked in one plain sentence.
+- **The brand's own pages come first.** `composer_list_brand_pages` lists what the user saved in Creatify (brand kit, products, audience, messaging). Read the pages that matter to this ad before you ask or research.
+- **Several sizes of one ad share one project.** Make the main size first, then write a page per extra size with its own canvas (`index_1x1.html`) and ship each with `page=`. Reuse the footage; don't start a second project or export a resize by hand.
 - **A link in the brief is research. Do it first** with your own web tools: what the product is, who it's for, its real features and wording, brand colors. Import its logo and screenshots with `composer_import_asset(url=...)` as references (logo and UI pixels are never generated). Tell the user in one line what you took from it.
 
 ## 3. Import and look at every reference
@@ -87,7 +99,8 @@ New footage mentioned without its link is a defect. For files made by `composer_
 Audio can't be judged from frames. **Read references/audio-sync.md before judging any clip that talks, and before shipping any audio** (`says`, `composer_transcribe`, `lib.audio_check`). Scrub every sheet for morphing (see dynamism.md).
 
 **3. Fix by the right lever.**
-- Any footage defect → regenerate that shot with a revised prompt that names the correction ("…keep the label text exactly as the packshot shows", "…same outfit as image 1"). **Max 2 regens per shot**, then keep the best take and say so. Too-subtle motion is a footage defect. Never regenerate the whole video because one shot failed.
+- One thing wrong inside a generated clip of 15 s or less (a spoken word, an expression, a label, a background detail) → edit that clip instead of rolling a new one: see "Editing a generated clip" in generation.md.
+- Any other footage defect → regenerate that shot with a revised prompt that names the correction ("…keep the label text exactly as the packshot shows", "…same outfit as image 1"). **Max 2 regens per shot**, then keep the best take and say so. Too-subtle motion is a footage defect. Never regenerate the whole video because one shot failed.
 - Assembly defects (cut timing, audio, overlays, seams) → edit `index.html` and check again. **Edit is cheap, pixel is not:** the file tools are free; each `check`/`sheet`/render runs through `composer_exec` and costs a little exec time.
 
 **4. Assemble.** **Read references/stage-api.md before writing or editing `index.html`**, and **references/graphics-craft.md before adding any text, caption, card or CTA.** Create the page once with `composer_write_file` (a new project has `stage.js` but no `index.html` until you write it; include `<script src="stage.js"></script>`). After that, always `composer_read_file` then `composer_edit_file`. Never write a page through a heredoc in `composer_exec`. Then check and look via `composer_exec`:
@@ -101,9 +114,11 @@ and `composer_view` the sheet. Fix every `check` entry before shipping.
 
 ## 5. The ship gate
 
-The ship task fails with `SHIP GATE FAIL` and the reasons when the render isn't deliverable; nothing uploads and the credit is refunded. Fix each reason and ship again. Checks: `duration` (±0.5 s of target), `speech` (every `says` window heard as written), `text_flicker`, `covers_face`, `nondeterministic`/page errors, and composition rules (retimed audio, clip rate > 1.25, several shots under 1.5 s, a silent video that declares audio). Details and fixes are in stage-api.md.
+The gate stops only broken output: a page error, a frame that changes with render order, a shot that never shows, silence, the wrong length (±0.5 s of target). The task then fails with `SHIP GATE FAIL` and the reasons, nothing uploads and the credit is refunded. Fix each reason and ship again.
 
-**Ship over a failed gate only with the user's agreement.** Tell them which check fails, at what timestamp, and why you'd ship anyway. Only after they agree, call `composer_ship(..., ship_failed_gate="<which check failed and why>")`.
+**Everything that is a matter of judgment comes back as `notes` on the finished take**: a line heard differently, two lines at once, text over a face, blinking text, short shots. The take has shipped. Judge each note yourself, without waiting for the user, and ship again only when something really needs fixing. A transcription often differs only in spelling; that is not a defect. Tell the user in the report about any note you are unsure of.
+
+**Shipping broken output is the user's call.** If the gate fails and you can't fix the cause, tell them which check fails and why you'd ship anyway. Only after they agree, call `composer_ship(..., ship_failed_gate="<which check failed and why>")`.
 
 ## 6. How you talk to the user
 
@@ -121,7 +136,7 @@ End every take turn with this report:
 <2–4 sentences: what this take is and what changed since the last one.>
 
 - **Changed by:** first take | re-edit (no new footage) | regenerated shots <list> | new plan
-- **Known gaps:** <anything you knowingly shipped short of the brief, with the timestamp: a gate check it still fails, an ad-libbed line, lip-sync that couldn't be verified; or "none">
+- **Known gaps:** <anything you knowingly shipped short of the brief, with the timestamp: a gate check it still fails, a note you are unsure of, an ad-libbed line, lip-sync that couldn't be verified; or "none">
 - **Project:** `<project_id>` (say "continue project <id>" to pick it up later)
 ```
 
@@ -133,7 +148,8 @@ A note refers to the latest take unless it names another. Timestamps are in that
 1. **Map the note to shots and times** from your plan and `index.html` (`composer_read_file`). If a note is ambiguous, make a `sheet` of that moment and look before deciding.
 2. **Fix each note at the cheapest level that can fix it, and say which one you used** (in the report's "Changed by" line):
    - **Reassemble** (seconds, no generation): trims, cut points, shot order, timing to the beat, captions, on-screen text, logo, CTA, music, mix, pasting back exact product pixels. Edit `index.html`, re-check, ship.
-   - **Regenerate** (minutes, costs a generation): the defect is inside the footage (a morph, wrong motion or performance, product drift, a line spoken wrong in a shot's own audio). Regenerate only that shot, then swap it into the page.
+   - **Edit the clip** (minutes, costs a generation): one thing inside a generated clip of 15 s or less has to change and the rest is right.
+   - **Regenerate** (minutes, costs a generation): the defect is inside the footage and an edit can't fix it (a morph, wrong motion or performance, product drift, a line spoken wrong in a shot's own audio). Regenerate only that shot, then swap it into the page.
    - **Replan**: the note asks for a different concept, hook or structure. Say it is a replan before you start, then plan again from the brief.
    When a note could be fixed either way, reassemble first. A spoken-line change in a voiceover or off-camera line is a reassemble when the voice is its own track, and a regenerate only when the line lives in a lip-synced shot.
 3. **Keep everything the note didn't touch.** Don't regenerate shots nobody flagged, don't restyle captions nobody mentioned, and don't re-roll the music unless asked. The user approved everything they didn't comment on.
@@ -150,9 +166,9 @@ A note refers to the latest take unless it names another. Timestamps are in that
 
 ## 9. Credits
 
-- **Call `composer_billing_state` before planning generation.** It returns `credits_left`, `watermarked` (free plan: takes carry a watermark) and `prices` for each tool (exec and transcribe are not listed there yet; their prices are below).
-- Each start result states its `credits`. **Prices change: take them from `composer_billing_state().prices`, not from numbers here.** H3 clips are priced per second of requested duration and rounded up to the nearest 0.5 credit (currently 1.2 credits/s at 1088P and 0.4 credits/s at `resolution="768P"`, so a 9 s clip is 11.0 or 4.0); a keyframe ~0.75; a voice line 1 credit per line; music ~1; ship 1.
-- **Exec and transcribe are not free.** `composer_exec` costs 0.1 credit per minute, at least 0.1 per command, with the timeout held up front and the unused part refunded. `composer_transcribe` costs 0.05 per minute of media, at least 0.1. Every `check`, `sheet`, `strip`, render and ffmpeg recipe is an exec call, so batch them where you can.
+- **Call `composer_billing_state` before planning generation.** It returns `credits_left`, `watermarked` (free plan: takes carry a watermark) and `prices` for each tool.
+- **Prices change: take them from `composer_billing_state().prices`, never from memory or from these files.** Clips and lip-sync are priced per second, voice lines per line. Editing a clip also bills the source clip's seconds. Each start result states its `credits`.
+- **Exec and transcribe are not free.** An exec holds its timeout up front and refunds the unused part, so set a `timeout` that fits. Every `check`, `sheet`, `strip`, render and ffmpeg recipe is an exec call, so batch them where you can.
 - When the user says the budget is tight, or a rejection showed little left: make the plan's pieces **one at a time, never in parallel**, and stop when the next doesn't fit. Shots first, hook first, at a resolution that fits. When no shot fits, the keyframes and cast first, and only then music or voice lines. Keep 1 credit for the ship.
 - **A `ToolRejected` "out of credits" ends generation for the turn.** Ship what's already made only if it forms a usable take (otherwise don't ship). Then tell the user which shots are done, what's missing, roughly what the full version costs, and that replying "continue" after adding credits picks up from `gen/` without redoing anything. Say "no generation was charged" when none ran. Don't pitch plans.
 - **The turn after a budget stop finishes the unfinished plan:** `composer_project_get`, reuse every clip, keyframe and track already in `gen/`, generate only what's missing, then assemble.
