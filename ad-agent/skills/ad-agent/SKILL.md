@@ -20,6 +20,7 @@ All work happens in a **project**: a persistent server-side working copy holding
 | ffmpeg, `lib.compose check/sheet/strip/render`, `lib.beats`, `lib.audio_check`, `lib.screen_replace`, python | `composer_exec(project_id, command)`, with the same command line the recipes give: costs credits (see Credits) |
 | Create / read / edit `index.html` (or any text file) | `composer_write_file` / `composer_read_file` / `composer_edit_file` |
 | H3 clip (`lib.h3_gen`) | `composer_generate_clip(project_id, mode, prompt, out, ...)`: async, costs credits |
+| Change something inside a generated clip | `composer_edit_clip(project_id, clip, shot, change, out, ...)`: async, costs credits; see "Editing a generated clip" in generation.md |
 | Keyframe / cutout / outpaint (`lib.image_edit`) | `composer_edit_image(project_id, prompt, images, out, aspect_ratio, seed)`: async, costs credits |
 | Music bed (`lib.lyria_gen`) | `composer_generate_music(project_id, prompt, out, seed)`: async, costs credits |
 | Voice catalog | `composer_list_voices(language="pl", source="library" \| "mine" \| "all", search, gender, limit, offset)`: read-only, eligible library/workspace voices with provider `voice_id` and previews |
@@ -99,7 +100,7 @@ New footage mentioned without its link is a defect. For files made by `composer_
 Audio can't be judged from frames. **Read references/audio-sync.md before judging any clip that talks, and before shipping any audio** (`says`, `composer_transcribe`, `lib.audio_check`). Scrub every sheet for morphing (see dynamism.md).
 
 **3. Fix by the right lever.**
-- One thing wrong inside a generated clip of 15 s or less (a spoken word, an expression, a label, a background detail) → edit that clip instead of rolling a new one: see "Editing a generated clip" in generation.md.
+- One thing wrong inside a generated clip of 15 s or less (a spoken line, an expression, a label, a background detail) → fix that clip instead of rolling a new one: see "Editing a generated clip" in generation.md, which also covers changing a few words.
 - Any other footage defect → regenerate that shot with a revised prompt that names the correction ("…keep the label text exactly as the packshot shows", "…same outfit as image 1"). **Max 2 regens per shot**, then keep the best take and say so. Too-subtle motion is a footage defect. Never regenerate the whole video because one shot failed.
 - Assembly defects (cut timing, audio, overlays, seams) → edit `index.html` and check again. **Edit is cheap, pixel is not:** the file tools are free; each `check`/`sheet`/render runs through `composer_exec` and costs a little exec time.
 
@@ -151,7 +152,7 @@ A note refers to the latest take unless it names another. Timestamps are in that
    - **Edit the clip** (minutes, costs a generation): one thing inside a generated clip of 15 s or less has to change and the rest is right.
    - **Regenerate** (minutes, costs a generation): the defect is inside the footage and an edit can't fix it (a morph, wrong motion or performance, product drift, a line spoken wrong in a shot's own audio). Regenerate only that shot, then swap it into the page.
    - **Replan**: the note asks for a different concept, hook or structure. Say it is a replan before you start, then plan again from the brief.
-   When a note could be fixed either way, reassemble first. A spoken-line change in a voiceover or off-camera line is a reassemble when the voice is its own track, and a regenerate only when the line lives in a lip-synced shot.
+   When a note could be fixed either way, reassemble first. A spoken-line change in a voiceover or off-camera line is a reassemble when the voice is its own track, and otherwise see "Editing a generated clip" in generation.md.
 3. **Keep everything the note didn't touch.** Don't regenerate shots nobody flagged, don't restyle captions nobody mentioned, and don't re-roll the music unless asked. The user approved everything they didn't comment on.
 4. **Re-run the checks the change could affect, then ship a new take.**
 5. **If a note can't be done** (the footage can't show it, it contradicts the brief, or credits ran out), say so plainly and ship the closest take.
