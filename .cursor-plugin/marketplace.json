@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Creatify plugins for Cursor. Starts with the Creatify Ad Agent; more Creatify products may follow.",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "plugins": [
     {

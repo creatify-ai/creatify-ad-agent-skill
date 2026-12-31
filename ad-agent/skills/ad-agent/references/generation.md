@@ -48,17 +48,23 @@ Asset paths: pass the `path` that `composer_import_asset` returned, exactly. Imp
 
 ## Editing a generated clip
 
-When one thing inside a generated clip of 15 s or less has to change (spoken words, an expression, a gesture, a label, a background detail) and the rest is right, edit the clip:
+When one thing inside a generated clip of 2 to 15 s has to change (an expression, a gesture, a label, a background detail, a whole new line) and the rest is right, edit the clip:
 
 ```
-composer_generate_clip(project_id, mode="r2v", videos=["gen/shot3.mp4"],
-  prompt="<the whole shot as it should now be, with the change stated>", duration=<the clip's own length>, out="gen/shot3v2.mp4")
+composer_edit_clip(project_id, clip="gen/shot3.mp4", out="gen/shot3v2.mp4",
+  shot="<the whole shot as it should now be, in order>", change="<what differs in the picture, in one sentence>")
 ```
 
-- That clip is the only reference: no `images`, no `audios`, no new voice line. Its own soundtrack already carries the voice, and a second track garbles it.
-- Describe the whole shot in order and write out every spoken line, changed or not, since the speech is spoken anew. Say that everything else stays as it is.
-- A new version gets its own file name. Edit from the first take rather than from an earlier edit, because each pass drifts further.
-- It re-renders the whole frame, so judge it like a new clip before it replaces the shot.
+- Write out every spoken line in `shot`, changed or not, as `<d>[English] the words</d>` with its language: the speech is spoken anew in the clip's own voice, and a line left out is lost. Leave `change` out when only the words change.
+- Length, shape and size come from the clip. A shot with speech renders at 1088P unless you set `resolution`.
+- A new version gets its own file name. Edit from the first take, with every change so far, rather than from an earlier edit, because each pass drifts further.
+- It re-renders the whole frame, so judge it like a new clip before it replaces the shot, and check what is said with `composer_transcribe`.
+- **To change only a few words of a line, don't edit the clip:** it usually speaks the old line again. Re-voice the line and lip-sync it to a frame of the clip:
+  1. `composer_exec`: `ffmpeg -v error -y -i gen/shot3.mp4 -vn gen/shot3_voice.wav; ffmpeg -v error -y -ss 1 -i gen/shot3.mp4 -frames:v 1 gen/shot3_frame.png`. Pick a moment where the face is clear and the pose is the one to keep.
+  2. `composer_voice_line(project_id, text=["<the whole line, corrected>"], like=["gen/shot3_voice.wav"], out="gen/shot3_line.wav")`
+  3. `composer_generate_clip(project_id, mode="a2v", image="gen/shot3_frame.png", audio="gen/shot3_line.wav", prompt="<the performance>", out="gen/shot3v2.mp4")`
+
+  The words then follow the new recording, but the movement is new and it renders at 720p. This is for a speaker you generated: clone a real person's voice only when the user has the rights to it.
 - Captions and overlays are on the page: change them there, for free. Footage the user supplied is not a generated clip.
 
 ## Keyframes and reference prep (`composer_edit_image`)
